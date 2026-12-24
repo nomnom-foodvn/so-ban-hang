@@ -166,6 +166,21 @@ label input,label select{margin-top:4px;color:var(--ink);font-weight:400}
 #qrbig svg{width:min(82vw,440px);height:auto;display:block;margin:auto}
 #qrbig b{font-size:34px}
 #qrbig .small{color:#666}
+.chk{display:flex;gap:10px;align-items:center;margin-top:10px;color:var(--ink);font-weight:400;font-size:16px;min-height:44px}
+.chk input{width:24px;min-height:24px}
+.neg{color:var(--red)}
+.calc{background:var(--card);border-radius:12px;padding:6px 12px;margin:10px 0}
+.calc p{display:flex;justify-content:space-between;gap:10px;margin:6px 0;font-size:15px}
+.calc p.tot{border-top:1px solid var(--line);padding-top:8px;font-size:17px}
+.calc p.tot b{font-family:"Baloo 2",sans-serif;font-size:24px;color:var(--red)}
+.den{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.den label{font-size:14px}
+.big-diff{font-family:"Baloo 2",sans-serif;font-size:26px;font-weight:800}
+details{margin:6px 0 10px}
+summary{cursor:pointer;color:var(--red);font-weight:600;min-height:44px;display:flex;align-items:center}
+.catext{white-space:pre-wrap;font:15px/1.6 "Be Vietnam Pro",sans-serif;background:var(--card);border-radius:12px;padding:12px;margin:0 0 12px}
+.card .mrow b{color:var(--ink)}
+.card .mrow b.neg{color:var(--red)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.item:active{transform:none}}
 </style>
 </head>
@@ -190,6 +205,7 @@ label input,label select{margin-top:4px;color:var(--ink);font-weight:400}
   </section>
   <section id="v-chi" hidden>
     <div id="chi-nav"></div>
+    <div id="chi-ca"></div>
     <div id="chi-fig"></div>
     <form id="exp-form" class="card">
       <h3>Ghi khoản chi</h3>
@@ -198,6 +214,7 @@ label input,label select{margin-top:4px;color:var(--ink);font-weight:400}
         <input id="exp-amt" type="number" inputmode="numeric" min="0" step="1000" placeholder="Số tiền">
         <select id="exp-cat"></select>
       </div>
+      <label class="chk"><input id="exp-cash" type="checkbox" checked> Trả bằng tiền trong két</label>
       <button class="btn big" style="margin-top:10px" type="submit">Thêm khoản chi</button>
     </form>
     <div id="chi-list"></div>
@@ -282,7 +299,7 @@ function toast(msg,label,fn){
   $('#toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('#toast').hidden=true,label?6000:2600);
 }
 function openSheet(t,html){$('#sh-t').textContent=t;$('#sh-b').innerHTML=html;$('#sheet').hidden=false;$('.panel').scrollTop=0}
-function closeSheet(){$('#sheet').hidden=true;$('#sh-b').innerHTML='';fsave=null;pending=null;OS=null;RE=null;GE=null}
+function closeSheet(){$('#sheet').hidden=true;$('#sh-b').innerHTML='';fsave=null;pending=null;OS=null;RE=null;GE=null;CA=null}
 function twice(b){if(b.dataset.sure)return true;b.dataset.sure=1;b.dataset.old=b.textContent;b.textContent='Bấm lần nữa';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent=b.dataset.old}},3500);return false}
 async function sendText(text){
   if(navigator.share){try{await navigator.share({text});return}catch(e){if(e.name==='AbortError')return}}
@@ -520,8 +537,100 @@ function renderChi(){
   const rev=os.reduce((a,o)=>a+num(o.total),0),fee=os.reduce((a,o)=>a+num(o.fee),0),ex=es.reduce((a,e)=>a+num(e.amt),0);
   $('#chi-fig').innerHTML=`<div class=figs><div class=fig><span>Thu (${os.length} đơn)</span><b>${vnd(rev)}</b></div><div class=fig><span>Chi${fee?' + phí sàn':''}</span><b>${vnd(ex+fee)}</b></div><div class="fig hi"><span>Còn lại</span><b>${vnd(rev-ex-fee)}</b></div></div>`;
   const L=$('#chi-list');
-  if(viewBusy){L.innerHTML='<p class=empty>Đang mở...</p>';return}
-  L.innerHTML=es.length?es.map(e=>`<div class=exp><div><b>${esc(e.name)}</b><small>${esc(e.cat)} · ${hm(e.t)}</small></div><b>${vnd(e.amt)}</b><button class=del data-a=expDel data-v="${esc(e.id)}">Xoá</button></div>`).join(''):`<p class=small>Chưa ghi khoản chi nào ${dLabel(viewDay).toLowerCase()}.</p>`;
+  if(viewBusy){L.innerHTML='<p class=empty>Đang mở...</p>';$('#chi-ca').innerHTML='';return}
+  $('#chi-ca').innerHTML=caCard();
+  L.innerHTML=es.length?es.map(e=>`<div class=exp><div><b>${esc(e.name)}</b><small>${esc(e.cat)} · ${hm(e.t)} · ${isCashExp(e)?'tiền két':'trả cách khác'}</small></div><b>${vnd(e.amt)}</b><button class=del data-a=expDel data-v="${esc(e.id)}">Xoá</button></div>`).join(''):`<p class=small>Chưa ghi khoản chi nào ${dLabel(viewDay).toLowerCase()}.</p>`;
+}
+
+/* ---------- Chốt ca ---------- */
+const DEN=[500000,200000,100000,50000,20000,10000,5000,2000,1000];
+const shifts=d=>Object.entries((d&&d.shifts)||{}).map(([id,s])=>({id,...s})).sort((a,b)=>(a.n||0)-(b.n||0));
+const isCashExp=e=>e.cash!==false;
+const dayEnd=k=>{const[y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d,23,59,59).getTime()};
+const diffTxt=n=>n===0?'Đủ tiền':n>0?'Thừa '+vnd(n):'Thiếu '+vnd(-n);
+let CA=null;
+function caStart(d,s){const L=shifts(d),i=L.findIndex(x=>x.id===s.id),prev=i>0?L[i-1]:L.filter(x=>x.close&&x.id!==s.id).pop();return prev&&prev.close?prev.close.t:0}
+function caCalc(d,s,end,float){
+  const start=caStart(d,s),inR=t=>t>start&&t<=end;
+  const os=orders(d).filter(o=>o.st!=='huy'&&inR(o.t)),sum=a=>a.reduce((x,o)=>x+num(o.total),0);
+  const cashO=os.filter(o=>o.pay==='tm'),ckO=os.filter(o=>o.pay==='ck'),sanO=os.filter(o=>o.pay==='san');
+  const es=exps(d).filter(e=>inR(e.t)).sort((a,b)=>a.t-b.t),cashExp=es.filter(isCashExp).reduce((a,e)=>a+num(e.amt),0);
+  const cashSales=sum(cashO);
+  return{start,end,float,cashSales,nCash:cashO.length,ck:sum(ckO),nCk:ckO.length,san:sum(sanO),nSan:sanO.length,cashExp,es,expected:float+cashSales-cashExp,lam:orders(d).filter(o=>o.st==='lam'&&inR(o.t)).length};
+}
+function caCard(){
+  const d=dayData(),L=shifts(d),open=L.find(s=>!s.close),today=viewDay===dk();
+  let h=L.filter(s=>s.close).map(s=>`<button class=mrow data-a=caView data-v="${esc(s.id)}"><span>Ca ${esc(s.n)} · ${s.open&&s.open.t?hm(s.open.t):'đầu ngày'} đến ${hm(s.close.t)}${s.open&&s.open.who?' · '+esc(s.open.who):''}<small>Đếm được ${vnd(s.close.counted)} · để lại ${vnd(s.close.keep)}</small></span><b class="${s.close.diff<0?'neg':''}">${diffTxt(s.close.diff)}</b></button>`).join('');
+  if(open){const c=caCalc(d,open,today?Date.now():dayEnd(viewDay),num(open.open&&open.open.float));
+    h+=`<p style="margin:8px 0">Ca ${esc(open.n)} đang mở${open.open&&open.open.who?' ('+esc(open.open.who)+')':''} từ ${hm(open.open.t)}, đầu ca ${vnd(c.float)}.<br>Tiền mặt trong két lúc này phải có <b>${vnd(c.expected)}</b>.</p><button class="btn big" data-a=caClose data-v="${esc(open.id)}">Chốt ca</button>`}
+  else if(today)h+=`<div class=row style="margin-top:8px"><button class=btn data-a=caOpen>${L.length?'Mở ca mới':'Mở ca'}</button><button class="btn ghost" data-a=caClose>Chốt ca</button></div>${L.length?'':'<p class=small>Mở ca để ghi tiền lẻ đầu ca. Quên mở ca thì cứ bấm Chốt ca, nhập tiền đầu ca lúc chốt.</p>'}`;
+  else if(orders(d).length)h+=`<button class="btn ghost" style="margin-top:8px" data-a=caClose>Chốt ca ngày này</button>`;
+  return `<div class=card><h3>Chốt ca</h3>${h||'<p class=small>Ngày này không có ca nào.</p>'}</div>`;
+}
+async function openShift(){
+  const date=viewDay;let keep=0;
+  try{const ds=await K.range('days/'+addD(date,-14),'days/'+date);for(const d of ds.reverse()){const c=shifts(d).filter(s=>s.close).pop();if(c){keep=num(c.close.keep);break}}}catch(e){}
+  form('Mở ca',[{k:'float',l:'Tiền lẻ đầu ca trong két (đồng)',t:'number',v:keep||'',p:'VD: 500000',opt:1},{k:'who',l:'Người đứng ca (không bắt buộc)',v:ls.get('sbh-who')||'',p:'VD: Linh'}],v=>{
+    ls.set('sbh-who',v.who);
+    modDay(date,d=>{d.shifts=d.shifts||{};const n=Object.keys(d.shifts).length+1;d.shifts[uid()]={n,open:{t:Date.now(),float:num(v.float),who:v.who},close:null}},()=>toast('Đã mở ca, đầu ca '+vnd(num(v.float))));
+    closeSheet();
+  },'',keep?`<p class=small>Đã điền sẵn số tiền để lại từ lần chốt ca trước.</p>`:'');
+}
+function closeShift(sid){
+  const date=viewDay,d=dayData()||blank(date),L=shifts(d);
+  let s=sid?L.find(x=>x.id===sid):null;
+  const isNew=!s;if(!s)s={id:uid(),n:L.length+1,open:null,close:null};
+  const later=L.some(x=>(x.n||0)>(s.n||0));
+  const end=s.close&&later?s.close.t:(date===dk()?Date.now():dayEnd(date));
+  const c=s.close||{};
+  CA={date,s,isNew,end,float:num(s.open&&s.open.float)||num(c.float),den:{...(c.den||{})},count:c.counted??'',keep:c.keep??'',note:c.note||''};
+  openSheet('Chốt ca '+s.n,'<div id=ca></div>');drawCA();
+}
+function drawCA(){
+  const d=dayData()||blank(CA.date),c=caCalc(d,CA.s,CA.end,num(CA.float));
+  $('#ca').innerHTML=`<p class=small>Từ ${c.start?hm(c.start):'đầu ngày'} đến ${CA.end>=dayEnd(CA.date)?'cuối ngày':hm(CA.end)}, ${dLabel(CA.date).toLowerCase()}.</p>
+  ${c.lam?`<p style="color:var(--red);font-weight:700">Còn ${c.lam} đơn đang làm chưa bấm Xong.</p>`:''}
+  <label>Tiền lẻ đầu ca<input id=ca-float type=number inputmode=numeric min=0 step=1000 value="${CA.float||''}" placeholder=0></label>
+  <div class=calc><p><span>+ Tiền mặt bán hàng (${c.nCash} đơn)</span><b>${vnd(c.cashSales)}</b></p><p><span>− Chi bằng tiền két</span><b>${vnd(c.cashExp)}</b></p><p class=tot><span>Tiền mặt phải có</span><b id=ca-exp>${vnd(c.expected)}</b></p></div>
+  ${c.es.length?`<details><summary>Các khoản chi trong ca (bấm để sửa cách trả)</summary>${c.es.map(e=>`<div class=exp><div><b>${esc(e.name)}</b><small>${vnd(e.amt)} · ${hm(e.t)}</small></div><button class="btn ghost sm" data-a=caExp data-v="${esc(e.id)}">${isCashExp(e)?'Tiền két':'Trả cách khác'}</button></div>`).join('')}</details>`:''}
+  <p class=lb>Đếm tiền trong két</p>
+  <div class=den>${DEN.map(v=>`<label>${k1(v)}<input data-den=${v} type=number inputmode=numeric min=0 step=1 placeholder=0 value="${CA.den[v]||''}" aria-label="Số tờ ${k1(v)}"></label>`).join('')}</div>
+  <label style="margin-top:10px">Tổng tiền mặt đếm được<input id=ca-count type=number inputmode=numeric min=0 step=1000 value="${CA.count}" placeholder="Nhập số tờ ở trên hoặc gõ tổng"></label>
+  <p id=ca-diff class="chg big-diff"></p>
+  <label>Để lại làm tiền lẻ cho ca sau<input id=ca-keep type=number inputmode=numeric min=0 step=1000 value="${CA.keep}" placeholder="VD: 500000"></label>
+  <p id=ca-take class=small></p>
+  <div class=calc><p><span>Chuyển khoản (${c.nCk} đơn), so với app ngân hàng</span><b>${vnd(c.ck)}</b></p>${c.nSan?`<p><span>Sàn trả (${c.nSan} đơn)</span><b>${vnd(c.san)}</b></p>`:''}</div>
+  <input id=ca-note style="margin-top:10px" placeholder="Ghi chú, VD lý do lệch tiền" value="${esc(CA.note)}">
+  <button class="btn big" style="margin-top:14px" data-a=caSave>Chốt ca</button>`;
+  updCA();
+}
+function updCA(){
+  const d=dayData()||blank(CA.date),c=caCalc(d,CA.s,CA.end,num(CA.float));
+  $('#ca-exp').textContent=vnd(c.expected);
+  const e=$('#ca-diff'),has=CA.count!==''&&CA.count!=null;
+  const diff=num(CA.count)-c.expected;
+  e.textContent=has?diffTxt(diff):'';e.style.color=has&&diff<0?'var(--red)':'';
+  const t=$('#ca-take');t.textContent=has?`Rút ra mang về hoặc nộp ngân hàng: ${vnd(Math.max(0,num(CA.count)-num(CA.keep)))}`:'';
+}
+function caSave(){
+  const d=dayData()||blank(CA.date),c=caCalc(d,CA.s,CA.end,num(CA.float));
+  if(CA.count===''||CA.count==null){toast('Đếm tiền và nhập tổng trước khi chốt');return}
+  const counted=num(CA.count),keep=Math.min(num(CA.keep),counted);
+  const close={t:CA.end,float:num(CA.float),cashSales:c.cashSales,nCash:c.nCash,cashExp:c.cashExp,expected:c.expected,counted,diff:counted-c.expected,ck:c.ck,nCk:c.nCk,san:c.san,keep,take:counted-keep,note:(CA.note||'').trim(),den:CA.den};
+  const s=CA.s,date=CA.date;
+  modDay(date,dd=>{dd.shifts=dd.shifts||{};const cur=dd.shifts[s.id]||{n:s.n,open:null};cur.open=cur.open?{...cur.open,float:close.float}:{t:null,float:close.float,who:''};cur.close=close;dd.shifts[s.id]=cur},
+    ()=>toast(`Đã chốt ca ${s.n}: ${diffTxt(close.diff).toLowerCase()}`,'Gửi báo cáo',()=>sendText(caText(date,{...s,close}))));
+  closeSheet();
+}
+function caText(date,s){
+  const c=s.close;
+  return [`${cfg.shop||'Báo cáo ca'}`,`Chốt ca ${s.n} - ${dLabel(date)} lúc ${hm(c.t)}${s.open&&s.open.who?' - '+s.open.who:''}`,
+  `Tiền đầu ca: ${vnd(c.float)}`,`Tiền mặt bán hàng: ${vnd(c.cashSales)} (${c.nCash} đơn)`,`Chi bằng tiền két: ${vnd(c.cashExp)}`,`Tiền mặt phải có: ${vnd(c.expected)}`,`Đếm được: ${vnd(c.counted)}`,`Kết quả: ${diffTxt(c.diff)}`,
+  `Chuyển khoản: ${vnd(c.ck)} (${c.nCk||0} đơn)`,...(c.san?[`Sàn trả: ${vnd(c.san)}`]:[]),`Để lại ca sau: ${vnd(c.keep)}, rút ra: ${vnd(c.take)}`,...(c.note?['Ghi chú: '+c.note]:[])].join('\n');
+}
+function caView(id){
+  const d=dayData(),s=shifts(d).find(x=>x.id===id);if(!s||!s.close)return;
+  openSheet('Ca '+s.n,`<pre class=catext>${esc(caText(viewDay,s))}</pre><div class=row><button class=btn data-a=caSend data-v="${esc(id)}">Gửi báo cáo</button><button class="btn ghost" data-a=caClose data-v="${esc(id)}">Chốt lại</button></div>`);
 }
 
 /* ---------- Báo cáo ---------- */
@@ -543,7 +652,7 @@ async function loadReport(){
   let docs;
   try{docs=await K.range('days/'+from,'days/'+to)}catch(e){v.innerHTML='<p class=empty>Không đọc được số liệu.</p>';return}
   if(r!==S.rng)return;
-  let rev=0,n=0,fee=0,ex=0,disc=0,cogs=0,costed=0;const it={},op={},ch={},pay={},byD={},hr=Array(24).fill(0),ec={};
+  let rev=0,n=0,fee=0,ex=0,disc=0,cogs=0,costed=0,nCa=0,caDiff=0;const it={},op={},ch={},pay={},byD={},hr=Array(24).fill(0),ec={};
   docs.forEach(d=>{
     orders(d).filter(o=>o.st!=='huy').forEach(o=>{
       const t=num(o.total);rev+=t;n++;fee+=num(o.fee);disc+=num(o.disc);cogs+=num(o.cogs);
@@ -553,6 +662,7 @@ async function loadReport(){
         (i.opts||[]).forEach(p=>{const y=op[p.n]||(op[p.n]={q:0,m:0});y.q+=num(i.qty);y.m+=num(p.p)*num(i.qty)})});
     });
     exps(d).forEach(e=>{ex+=num(e.amt);ec[e.cat]=(ec[e.cat]||0)+num(e.amt)});
+    shifts(d).filter(s=>s.close).forEach(s=>{nCa++;caDiff+=Number(s.close.diff)||0});
   });
   const lab={hom:'hôm nay',d7:'7 ngày qua',th:'tháng này',tt:'tháng trước'}[r];
   const profit=rev-fee-ex;
@@ -564,7 +674,7 @@ async function loadReport(){
   const hrs=hr.map((c,h)=>[h+' giờ',c]).filter(x=>x[1]);
   v.innerHTML=`<h2 class=bc-h>${profit>=0?'Lãi':'Lỗ'} ${lab}: ${vnd(Math.abs(profit))}</h2>
   <p class=small>Tính theo tiền: doanh thu trừ phí sàn và các khoản chi đã ghi.</p>
-  <div class=figs><div class="fig hi"><span>Doanh thu</span><b>${vnd(rev)}</b></div><div class=fig><span>Số đơn</span><b>${n}</b></div><div class=fig><span>Trung bình 1 đơn</span><b>${vnd(n?rev/n:0)}</b></div><div class=fig><span>Chi phí đã ghi</span><b>${vnd(ex)}</b></div>${fee?`<div class=fig><span>Phí sàn</span><b>${vnd(fee)}</b></div>`:''}${cogs?`<div class=fig><span>Giá vốn món đã bán</span><b>${vnd(cogs)}</b></div><div class=fig><span>Lãi gộp</span><b>${vnd(rev-fee-cogs)}</b></div>`:''}${disc?`<div class=fig><span>Đã giảm giá</span><b>${vnd(disc)}</b></div>`:''}</div>
+  <div class=figs><div class="fig hi"><span>Doanh thu</span><b>${vnd(rev)}</b></div><div class=fig><span>Số đơn</span><b>${n}</b></div><div class=fig><span>Trung bình 1 đơn</span><b>${vnd(n?rev/n:0)}</b></div><div class=fig><span>Chi phí đã ghi</span><b>${vnd(ex)}</b></div>${fee?`<div class=fig><span>Phí sàn</span><b>${vnd(fee)}</b></div>`:''}${cogs?`<div class=fig><span>Giá vốn món đã bán</span><b>${vnd(cogs)}</b></div><div class=fig><span>Lãi gộp</span><b>${vnd(rev-fee-cogs)}</b></div>`:''}${disc?`<div class=fig><span>Đã giảm giá</span><b>${vnd(disc)}</b></div>`:''}${nCa?`<div class=fig><span>Lệch két (${nCa} ca)</span><b class="${caDiff<0?'neg':''}">${diffTxt(caDiff)}</b></div>`:''}</div>
   ${gross.length?`<div class=card><h3>Lãi gộp từng món</h3><p class=small>Giá bán trừ nguyên liệu theo công thức, chưa trừ mặt bằng, lương, phí sàn.</p>${bars(gross.map(([k,g,x])=>[k,g,x]),x=>`${x[2].q} phần · lãi ${vnd(x[1])} (${x[2].m?Math.round(x[1]/x[2].m*100):0}%)`)}</div>`:''}
   ${days.length>1?`<div class=card><h3>Doanh thu theo ngày</h3>${bars(days.map(k=>[dLabel(k),byD[k]||0]),x=>vnd(x[1]))}</div>`:''}
   ${top.length?`<div class=card><h3>Món bán chạy</h3>${bars(top.map(([k,x])=>[k,x.q,x.m]),x=>x[1]+' phần · '+vnd(x[2]))}</div>`:''}
@@ -675,12 +785,12 @@ function stockForm(s){
 function stockIn(){
   if(!stock.length){toast('Thêm nguyên liệu trước đã');stockForm();return}
   const names=stock.map(s=>s.name);
-  form('Nhập hàng',[{k:'item',l:'Nguyên liệu',t:'select',o:names,v:names[0]},{k:'qty',l:'Số lượng nhập',t:'number'},{k:'cost',l:'Tổng tiền (ghi vào chi phí hôm nay)',t:'number',p:'0 nếu không muốn ghi'}],
+  form('Nhập hàng',[{k:'item',l:'Nguyên liệu',t:'select',o:names,v:names[0]},{k:'qty',l:'Số lượng nhập',t:'number'},{k:'cost',l:'Tổng tiền (ghi vào chi phí hôm nay)',t:'number',p:'0 nếu không muốn ghi'},{k:'cash',l:'Trả bằng tiền trong két',t:'check',v:true}],
     v=>{
       const s=stock.find(x=>x.name===v.item);if(!s||!num(v.qty)){toast('Nhập số lượng đã');return}
       const n={...s,qty:+(Number(s.qty||0)+num(v.qty)).toFixed(3)};if(num(v.cost))n.cost=Math.round(num(v.cost)/num(v.qty));
       putItem(stock,'stock',n,()=>toast(`Đã cộng ${v.qty} ${s.unit||''} ${s.name}${num(v.cost)?`, giá vốn mới ${vnd(n.cost)}/${s.unit||'đv'}`:''}`));
-      if(num(v.cost))modDay(dk(),d=>{d.exp[uid()]={name:`Nhập ${v.qty} ${s.unit||''} ${s.name}`.replace(/\s+/g,' '),amt:num(v.cost),cat:'Nguyên liệu',t:Date.now()}});
+      if(num(v.cost))modDay(dk(),d=>{d.exp[uid()]={name:`Nhập ${v.qty} ${s.unit||''} ${s.name}`.replace(/\s+/g,' '),amt:num(v.cost),cat:'Nguyên liệu',t:Date.now(),cash:v.cash}});
       closeSheet();
     });
 }
@@ -801,7 +911,13 @@ const A={
   stkDec:v=>{const s=stk(v);if(s)putItem(stock,'stock',{...s,qty:+Math.max(0,Number(s.qty||0)-1).toFixed(3)})},
   stkDel:(v,b)=>{if(twice(b)){delItem(stock,'stock',v,()=>toast('Đã xoá'));closeSheet()}},
   expDel:(v,b)=>{if(twice(b)){const d=viewDay;patchE(d,v,{del:true},()=>toast('Đã xoá khoản chi','Hoàn tác',()=>patchE(d,v,{del:false})))}},
-  rng:v=>{S.rng=v;saveUI();loadReport()}
+  rng:v=>{S.rng=v;saveUI();loadReport()},
+  caOpen:()=>openShift(),
+  caClose:v=>closeShift(v),
+  caSave:()=>caSave(),
+  caView:v=>caView(v),
+  caSend:v=>{const s=shifts(dayData()).find(x=>x.id===v);if(s)sendText(caText(viewDay,s))},
+  caExp:v=>{const e=exps(dayData()).find(x=>x.id===v);if(e&&CA)patchE(CA.date,v,{cash:!isCashExp(e)},()=>{if(CA&&$('#ca'))drawCA()})}
 };
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b||b.disabled)return;
@@ -820,15 +936,23 @@ document.addEventListener('input',e=>{
   if(t.dataset.re!=null&&RE){const r=RE.rows[+t.dataset.re];if(r)r[t.dataset.f]=t.dataset.f==='q'?Number(t.value)||0:t.value;updRE()}
   if(t.dataset.ge!=null&&GE){const r=GE.rows[+t.dataset.ge];if(r)r[t.dataset.f]=t.dataset.f==='p'||t.dataset.f==='sq'?Number(t.value)||0:t.value}
   if(RE&&(t.id==='f-price'||t.id==='f-extra'))updRE();
+  if(CA&&$('#ca')){
+    if(t.dataset.den){CA.den[t.dataset.den]=num(t.value);const s=DEN.reduce((a,v)=>a+v*num(CA.den[v]),0);CA.count=s||'';$('#ca-count').value=s||''}
+    if(t.id==='ca-count')CA.count=t.value===''?'':num(t.value);
+    if(t.id==='ca-float')CA.float=num(t.value);
+    if(t.id==='ca-keep')CA.keep=t.value===''?'':num(t.value);
+    if(t.id==='ca-note')CA.note=t.value;
+    updCA();
+  }
 });
 $('#exp-cat').innerHTML=EXC.map(c=>`<option>${c}</option>`).join('');
 $('#exp-form').addEventListener('submit',e=>{
   e.preventDefault();
   const n=$('#exp-name'),a=$('#exp-amt'),amt=num(a.value);
   if(!n.value.trim()||!amt){toast('Nhập tên và số tiền đã');return}
-  const ex={name:n.value.trim(),amt,cat:$('#exp-cat').value,t:Date.now()};
+  const ex={name:n.value.trim(),amt,cat:$('#exp-cat').value,t:Date.now(),cash:$('#exp-cash').checked};
   modDay(viewDay,d=>{d.exp[uid()]=ex},()=>toast('Đã ghi khoản chi'));
-  n.value='';a.value='';n.focus();
+  n.value='';a.value='';$('#exp-cash').checked=true;n.focus();
 });
 
 /* ---------- mở sổ ---------- */
