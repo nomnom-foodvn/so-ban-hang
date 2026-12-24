@@ -196,6 +196,10 @@ summary{cursor:pointer;color:var(--red);font-weight:600;min-height:44px;display:
 #numbig{justify-content:safe center}
 @media(max-height:520px){#numbig{padding-block:12px}.nb{font-size:min(40vw,36vh)}.nb-l{font-size:24px}.nb-i{margin-top:2px;font-size:16px}.nb-h{margin-top:6px}#numbig .row{margin-top:8px}.nbx{margin-top:2px}}
 .ord header em.called{background:none;border:1px solid var(--red);color:var(--red)}
+.rcpt{background:#e9e4df;border-radius:12px;padding:12px;margin-bottom:12px;display:flex;justify-content:center}
+.rcpt img{width:100%;max-width:300px;box-shadow:0 2px 10px rgba(0,0,0,.2)}
+#printarea{display:none}
+@media print{body>*:not(#printarea){display:none!important}#printarea{display:block}#printarea img{width:100%}body{background:#fff}@page{margin:0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.item:active{transform:none}}
 </style>
 </head>
@@ -250,6 +254,7 @@ summary{cursor:pointer;color:var(--red);font-weight:600;min-height:44px;display:
 <div id="sheet" class="sheet" hidden><div class="panel" role="dialog" aria-modal="true"><div class="hd"><h2 id="sh-t"></h2><button class="x" data-a="close" aria-label="Đóng">×</button></div><div id="sh-b"></div></div></div>
 <div id="qrbig" hidden></div>
 <div id="numbig" hidden></div>
+<div id="printarea"></div>
 <div id="toast" hidden><span id="toast-t"></span><button id="toast-b" hidden></button></div>
 
 <script src="qrcode.min.js"></script>
@@ -530,6 +535,7 @@ function renderDon(){
     <footer><b>${vnd(o.total)}<small>${esc(payN[o.pay]||'')}${o.disc?' · giảm '+vnd(o.disc):''}</small></b>
     ${o.st==='lam'?`<button class="btn sm" data-a=oCall data-v="${esc(o.id)}">Gọi</button><button class="btn ghost sm" data-a=oDone data-v="${esc(o.id)}">Xong</button>`:''}
     ${o.pay==='ck'&&o.st!=='huy'&&cfg.bank&&cfg.bank.acc?`<button class="btn ghost sm" data-a=qrBig data-v="${num(o.total)}|${esc(qrInfo(o.n))}">QR</button>`:''}
+    <button class="btn ghost sm" data-a=oPrint data-v="${esc(o.id)}">In</button>
     <button class="btn ghost sm" data-a=oSend data-v="${esc(o.id)}">Gửi</button>
     ${o.st==='huy'?`<button class="btn ghost sm" data-a=oBack data-v="${esc(o.id)}">Khôi phục</button>`:`<button class=del data-a=oCancel data-v="${esc(o.id)}">Huỷ</button>`}</footer></article>`}).join('');
 }
@@ -559,6 +565,70 @@ function renderChi(){
   L.innerHTML=es.length?es.map(e=>`<div class=exp><div><b>${esc(e.name)}</b><small>${esc(e.cat)} · ${hm(e.t)} · ${isCashExp(e)?'tiền két':'trả cách khác'}</small></div><b>${vnd(e.amt)}</b><button class=del data-a=expDel data-v="${esc(e.id)}">Xoá</button></div>`).join(''):`<p class=small>Chưa ghi khoản chi nào ${dLabel(viewDay).toLowerCase()}.</p>`;
 }
 
+/* ---------- In hoá đơn (ảnh cho máy in nhiệt) ---------- */
+async function receiptImg(o,date){
+  const W=cfg.paper==='80mm'?576:384,s=W/384,pad=Math.round(6*s);
+  const F=(w,px)=>`${w} ${Math.round(px*s)}px "Be Vietnam Pro", Arial, sans-serif`;
+  try{await Promise.all([document.fonts.load(F(400,22)),document.fonts.load(F(700,22))])}catch(e){}
+  const c=document.createElement('canvas'),x=c.getContext('2d'),ops=[];let y=pad;
+  const wrap=(t,font,maxW)=>{x.font=font;const L=[];let cur='';for(const wd of String(t).split(/\s+/)){const tt=cur?cur+' '+wd:wd;if(x.measureText(tt).width>maxW&&cur){L.push(cur);cur=wd}else cur=tt}if(cur)L.push(cur);return L};
+  const text=(t,{w=400,px=22,align='left',gap=4}={})=>{const font=F(w,px),lh=Math.round(px*s*1.32);wrap(t,font,W-2*pad).forEach(ln=>{ops.push({t:'txt',s:ln,font,align,y:y+Math.round(px*s)});y+=lh});y+=Math.round(gap*s)};
+  const row=(l,r,{w=400,px=22}={})=>{const font=F(w,px),lh=Math.round(px*s*1.32);x.font=font;const rw=x.measureText(r).width;wrap(l,font,W-2*pad-rw-12*s).forEach((ln,i)=>{ops.push({t:'txt',s:ln,font,align:'left',y:y+Math.round(px*s)});if(!i)ops.push({t:'txt',s:r,font,align:'right',y:y+Math.round(px*s)});y+=lh});y+=Math.round(3*s)};
+  const line=()=>{ops.push({t:'line',y:y+Math.round(7*s)});y+=Math.round(16*s)};
+  const[yy,mm,dd]=date.split('-');
+  text(cfg.shop||'HOÁ ĐƠN',{w:700,px:30,align:'center',gap:2});
+  if(cfg.addr)text(cfg.addr,{px:19,align:'center',gap:2});
+  line();
+  text(`Đơn số ${o.n}`,{w:700,px:36,align:'center',gap:0});
+  text(`${dd}/${mm}/${yy} ${hm(o.t)} · ${chN[o.ch]||''}`,{px:20,align:'center',gap:0});
+  if(o.code)text('Mã đơn: '+o.code,{px:20,align:'center',gap:0});
+  line();
+  (o.items||[]).forEach(i=>{row(i.name,vnd(i.price*i.qty),{w:700});text(`${i.qty} x ${vnd(i.price)}${(i.opts||[]).length?' · '+optLabel(i):''}`,{px:19,gap:0});if(i.note)text('Ghi chú: '+i.note,{px:19,gap:0});y+=Math.round(6*s)});
+  line();
+  if(o.disc||o.ship)row('Tạm tính',vnd(o.sub));
+  if(o.disc)row('Giảm giá','-'+vnd(o.disc));
+  if(o.ship)row('Phí ship',vnd(o.ship));
+  row('TỔNG CỘNG',vnd(o.total),{w:700,px:28});
+  row('Thanh toán',payN[o.pay]||'');
+  if(o.pay==='tm'&&num(o.given)>=num(o.total)&&num(o.given)){row('Khách đưa',vnd(o.given));row('Tiền thối',vnd(o.given-o.total))}
+  if(o.pay==='ck'&&cfg.bank&&cfg.bank.acc&&window.qrcode&&cfg.rqr!==false){
+    const qr=qrcode(0,'M');qr.addData(vietqr(o.total,`DON ${o.n} ${dd}${mm}`));qr.make();
+    const n=qr.getModuleCount(),cell=Math.max(2,Math.floor(Math.min(W*0.62,250*s)/n)),size=cell*n;
+    y+=Math.round(6*s);ops.push({t:'qr',qr,n,cell,x:Math.round((W-size)/2),y});y+=size+Math.round(8*s);
+    text(`${cfg.bank.bank||''} ${cfg.bank.acc}`.trim(),{px:19,align:'center',gap:0});if(cfg.bank.name)text(cfg.bank.name,{px:19,align:'center',gap:0});
+  }
+  if(o.cus&&(o.cus.name||o.cus.phone||o.cus.addr)){line();if(o.cus.name||o.cus.phone)text('Khách: '+[o.cus.name,o.cus.phone].filter(Boolean).join(' - '),{px:20,gap:0});if(o.cus.addr)text('Địa chỉ: '+o.cus.addr,{px:20,gap:0})}
+  if(o.note)text('Ghi chú: '+o.note,{px:20});
+  line();
+  text(cfg.foot||'Cảm ơn quý khách, hẹn gặp lại!',{px:20,align:'center',gap:0});
+  y+=Math.round(28*s);
+  c.width=W;c.height=Math.ceil(y);x.fillStyle='#fff';x.fillRect(0,0,W,c.height);x.fillStyle='#000';x.strokeStyle='#000';
+  for(const p of ops){
+    if(p.t==='txt'){x.font=p.font;x.textAlign=p.align;x.fillText(p.s,p.align==='center'?W/2:p.align==='right'?W-pad:pad,p.y)}
+    else if(p.t==='line'){x.setLineDash([6*s,4*s]);x.lineWidth=Math.max(1,Math.round(2*s));x.beginPath();x.moveTo(pad,p.y);x.lineTo(W-pad,p.y);x.stroke();x.setLineDash([])}
+    else for(let r=0;r<p.n;r++)for(let k=0;k<p.n;k++)if(p.qr.isDark(r,k))x.fillRect(p.x+k*p.cell,p.y+r*p.cell,p.cell,p.cell);
+  }
+  return await new Promise(res=>c.toBlob(b=>res({blob:b,url:c.toDataURL('image/png')}),'image/png'));
+}
+async function printOrder(o,date){
+  $('#toast').hidden=true;
+  openSheet('In hoá đơn #'+o.n,'<p class=empty>Đang tạo hoá đơn...</p>');
+  const r=await receiptImg(o,date);if($('#sheet').hidden)return;
+  pending=new File([r.blob],`hoa-don-${o.n}.png`,{type:'image/png'});
+  $('#printarea').innerHTML=`<img src="${r.url}" alt="">`;
+  $('#sh-b').innerHTML=`<div class=rcpt><img src="${r.url}" alt="Hoá đơn đơn số ${esc(o.n)}"></div>
+  <button class="btn big" data-a=prShare>Gửi sang app máy in</button>
+  <button class="btn ghost big" style="margin-top:8px" data-a=prAir>In bằng AirPrint</button>
+  <p class=small>Máy in Bluetooth: bấm "Gửi sang app máy in" rồi chọn app của máy in. Không thấy app trong danh sách thì chọn "Lưu hình ảnh", mở app máy in và in ảnh vừa lưu.</p>`;
+}
+async function prShare(){
+  const f=pending;if(!f)return;
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f]});
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove()}
+  }catch(e){if(e.name!=='AbortError')toast('Không gửi được: '+e.message)}
+}
+
 /* ---------- Số gọi món ---------- */
 let BIG=null;
 function chime(){try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ac=chime.ac||(chime.ac=new C());if(ac.state==='suspended')ac.resume();const t=ac.currentTime;[[880,0],[660,.3]].forEach(([f,d])=>{const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,t+d);g.gain.exponentialRampToValueAtTime(.5,t+d+.02);g.gain.exponentialRampToValueAtTime(.0001,t+d+.6);o.connect(g);g.connect(ac.destination);o.start(t+d);o.stop(t+d+.65)})}catch(e){}}
@@ -573,7 +643,7 @@ function showNum(o,date,mode){
   const el=$('#numbig');
   el.innerHTML=mode==='call'
     ?`<p class=nb-l>Mời số</p><b class=nb>${esc(o.n)}</b><p class=nb-l>nhận món</p><p class=nb-i>${esc(items)}</p><div class=row><button class=nbb data-a=nbAgain>Gọi lại</button><button class="nbb y" data-a=nbDone>Khách đã nhận</button></div><button class=nbx data-a=nbClose>Đóng</button>`
-    :`<p class=nb-l>Số của bạn</p><b class=nb>${esc(o.n)}</b><p class=nb-i>${esc(items)}<br><b>${vnd(o.total)}</b> · ${esc(chN[o.ch]||'')}</p><p class=nb-h>Chạm để đóng</p>`;
+    :`<p class=nb-l>Số của bạn</p><b class=nb>${esc(o.n)}</b><p class=nb-i>${esc(items)}<br><b>${vnd(o.total)}</b> · ${esc(chN[o.ch]||'')}</p><div class=row><button class="nbb y" data-a=nbPrint>In hoá đơn</button></div><p class=nb-h>Chạm chỗ khác để đóng</p>`;
   el.className='m-'+mode;el.hidden=false;
   if(mode==='call'){chime();say(o.n);modDay(date,d=>{if(!d.orders[o.id])return false;d.orders[o.id].called=Date.now()})}
 }
@@ -837,6 +907,7 @@ function settings(){
   const last=+ls.get('sbh-backup')||0,b=cfg.bank||{};
   const bn=BANKS.find(x=>x[1]&&x[1]===b.bin);
   form('Cài đặt',[{k:'shop',l:'Tên quán',v:cfg.shop,p:'VD: Mì trộn cô Linh',opt:1},{k:'grab',l:'Phí sàn Grab (%)',t:'number',v:(cfg.fee&&cfg.fee.grab)||'',p:'VD: 25'},{k:'shopee',l:'Phí sàn ShopeeFood (%)',t:'number',v:(cfg.fee&&cfg.fee.shopee)||'',p:'VD: 25'},
+    {k:'paper',l:'Khổ giấy máy in',t:'select',o:['58mm','80mm'],v:cfg.paper||'58mm'},{k:'addr',l:'Địa chỉ, SĐT in trên hoá đơn',v:cfg.addr,p:'VD: 12 Lê Lợi - 0901 234 567'},{k:'foot',l:'Lời chào cuối hoá đơn',v:cfg.foot,p:'Cảm ơn quý khách, hẹn gặp lại!'},{k:'rqr',l:'In mã QR trên hoá đơn chuyển khoản',t:'check',v:cfg.rqr!==false},
     {k:'bigNum',l:'Hiện số to sau khi lưu đơn',t:'check',v:cfg.bigNum!==false},{k:'voice',l:'Đọc "Mời số ... nhận món" khi bấm Gọi',t:'check',v:cfg.voice!==false},
     {k:'bank',l:'Ngân hàng nhận chuyển khoản',t:'select',o:['Chưa dùng',...BANKS.map(x=>x[0])],v:bn?bn[0]:(b.bin?BANKS[BANKS.length-1][0]:'Chưa dùng')},{k:'acc',l:'Số tài khoản',v:b.acc,p:'VD: 0123456789'},{k:'aname',l:'Tên chủ tài khoản',v:b.name,p:'VD: NGUYEN THI LINH'},{k:'bin',l:'Mã BIN ngân hàng (chỉ khi chọn Khác)',v:!bn&&b.bin?b.bin:'',p:'6 số'}],
     v=>{
@@ -844,7 +915,7 @@ function settings(){
       if(v.bank!=='Chưa dùng'&&v.acc){const x=BANKS.find(y=>y[0]===v.bank);const bin=x&&x[1]?x[1]:v.bin.replace(/\D/g,'');
         if(!/^\d{6}$/.test(bin)){toast('Mã BIN phải là 6 chữ số');return}
         bank={bin,bank:x&&x[1]?x[0]:'',acc:v.acc.replace(/\s/g,''),name:v.aname.toUpperCase()}}
-      cfg={...cfg,shop:v.shop,fee:{grab:num(v.grab),shopee:num(v.shopee)},bank,bigNum:v.bigNum,voice:v.voice};
+      cfg={...cfg,shop:v.shop,fee:{grab:num(v.grab),shopee:num(v.shopee)},bank,bigNum:v.bigNum,voice:v.voice,paper:v.paper,addr:v.addr,foot:v.foot,rqr:v.rqr};
       w(()=>K.put('settings/main',cfg),()=>{toast('Đã lưu cài đặt');render()});closeSheet();
     },
     `<button class="btn ghost" data-a=menuOpen>Sửa menu</button>`);
@@ -954,6 +1025,10 @@ const A={
   nbAgain:()=>{if(BIG){chime();say(BIG.n)}},
   nbDone:()=>{if(BIG){const b=BIG;closeNum();setSt(b.date,b.id,'xong',()=>toast(`Đơn #${b.n} đã xong`))}},
   nbClose:()=>closeNum(),
+  nbPrint:()=>{if(!BIG)return;const b=BIG,o=orders(b.date===dayKey?day:viewDoc).find(x=>x.id===b.id);closeNum();if(o)printOrder(o,b.date)},
+  oPrint:v=>{const o=findO(v);if(o)printOrder(o,viewDay)},
+  prShare:()=>prShare(),
+  prAir:()=>{try{window.print()}catch(e){toast('Máy này không in được bằng AirPrint')}},
   caOpen:()=>openShift(),
   caClose:v=>closeShift(v),
   caSave:()=>caSave(),
